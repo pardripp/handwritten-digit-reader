@@ -1,0 +1,110 @@
+# Handwritten Digit Reader
+
+Reads a whole page of handwritten digits from one photo, using a convolutional neural network
+trained on MNIST.
+
+**[Try the live demo](https://handwritten-digit-reader.vercel.app/)** · [Read the training notebook](mnist_cnn.ipynb)
+
+<img src="docs/photo-reader.png" width="640" alt="A lined page of handwritten digits, each boxed and labelled with the value the model read">
+
+*A simulated photo made from MNIST test digits. The model read all 19 correctly.*
+
+## The main finding
+
+My first model scored 99.16% on the standard MNIST test. Then I moved each digit three pixels
+right and down, and accuracy **fell to 41.59%**. The model had only ever seen centred digits.
+
+Two changes fixed this:
+
+1. **Training on varied digits.** Random shifts, rotations and zooms raised accuracy on shifted
+   digits to **98.88%**.
+2. **Preparing the input the way MNIST was made.** Each digit is cropped, resized and centred by
+   its centre of mass before the model sees it.
+
+![Accuracy of both models on unchanged, rotated and shifted digits](docs/robustness.png)
+
+## Features
+
+- **Photo reader:** finds every digit on a page, groups them into numbers and lines, and marks
+  uncertain ones in orange.
+- **Drawing pad:** draw a digit and compare the original and improved models.
+- **Two versions:** a Streamlit app to run locally, and a website that runs the same models
+  without TensorFlow.
+
+## How a photo is read
+
+1. Even out shadows and separate the ink from the paper.
+2. Remove ruled lines and find each digit, joining broken strokes and splitting touching digits.
+3. Turn each digit into a centred 28×28 image, as in MNIST.
+4. Classify every digit with the CNN.
+5. Group the digits into numbers and lines.
+
+The steps are in [`photo.py`](photo.py), using NumPy, SciPy and Pillow.
+
+## Results
+
+| Test | Result |
+|---|---|
+| MNIST test set (10,000 images) | 99.40% |
+| Digits in simulated photos (175 photos, about 20 digits each) | 98.7% |
+| Simulated photos read with no mistakes | 77% |
+| Simulated photos on ruled paper, the hardest case | 97.6% of digits |
+
+The simulated photos place MNIST test digits on a page with shadows, tilt, blur, noise, ruled
+lines and thin pens.
+
+The website runs the network in plain NumPy, because TensorFlow is too large for Vercel.
+Its predictions match TensorFlow's on all 10,000 test images.
+
+## Limitations
+
+- **Real photos may score lower.** I have not yet measured accuracy on real handwriting.
+- The shift and rotation tests resemble the changes used in training, so they are not proof
+  of accuracy on real handwriting either.
+- It only knows digits, so it reads letters and symbols as digits too.
+- It can be confident and wrong. These are the improved model's most confident mistakes:
+
+![Twelve digits the improved model misread with high confidence](docs/mistakes.png)
+
+## Run it locally
+
+Needs Python 3.11 or newer.
+
+```bash
+git clone https://github.com/pardripp/cnn-project.git
+cd cnn-project
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+On Windows, you can double-click `run_app.bat` instead. It sets everything up the first time.
+
+For the best results, use a dark pen, leave a small gap between digits, and fill the picture
+with the page. To use the live camera on a phone, open the website, because browsers only
+allow it over HTTPS.
+
+## Project structure
+
+```
+├── mnist_cnn.ipynb     Training, evaluation and error analysis
+├── app.py              Streamlit app
+├── photo.py            Finds and reads the digits in a photo
+├── preprocessing.py    Turns a drawing or digit into a 28x28 image
+├── drawing_pad.py      Drawing pad component
+├── export_web.py       Copies the reader and models into web/
+├── models/             The two trained Keras models
+├── docs/               Images for this page
+└── web/                Website version for Vercel
+```
+
+After changing `photo.py`, `preprocessing.py` or the models, update and deploy the website:
+
+```bash
+python export_web.py
+cd web
+npx vercel --prod
+```
+
+## Built with
+
+Python, TensorFlow/Keras, NumPy, SciPy, Pillow, scikit-learn, Streamlit and Vercel.

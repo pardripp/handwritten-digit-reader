@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handwritten digit reader</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f7f9; --card: #fff; --text: #1b2430; --muted: #5c6877;
+          --line: #d8dde4; --main: #1f5fbf; --on-main: #fff; --warn: #b23c05; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12161c; --card: #1b212a; --text: #e8ecf1; --muted: #a0abb9; --line: #343d4a;
+            --main: #7fb0ff; --on-main: #0d1a2e; --warn: #ff9a66; } }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.5 system-ui, sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: clamp(1.5rem, 5vw, 2.1rem); line-height: 1.2; margin: 0 0 16px; text-wrap: balance; }
+  h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  p { margin: 0 0 12px; }
+  .hint { color: var(--muted); font-size: .92rem; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+  .columns { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
+  button, .button { font: inherit; font-weight: 600; padding: 11px 18px; min-height: 46px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  button.main, button[aria-pressed=true] { background: var(--main); border-color: var(--main); color: var(--on-main); }
+  button:disabled { opacity: .55; cursor: default; }
+  button:focus-visible, input:focus-visible + .button { outline: 3px solid var(--main); outline-offset: 2px; }
+  input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  video, #photo { display: block; width: 100%; border-radius: 8px; background: #000; margin-bottom: 12px; }
+  #pad { display: block; width: 100%; max-width: 320px; aspect-ratio: 1; border-radius: 8px; background: #000;
+    touch-action: none; cursor: crosshair; margin-bottom: 12px; }
+  pre { font: 600 clamp(1rem, 4.2vw, 1.35rem)/1.6 ui-monospace, Consolas, monospace; margin: 0 0 12px; padding: 12px; overflow-x: auto;
+    border: 1px solid var(--line); border-radius: 8px; }
+  .warn { color: var(--warn); font-weight: 600; }
+  .answer { font-size: 3rem; font-weight: 700; line-height: 1.1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Read handwritten digits from a photo</h1>
+  <div class="row">
+    <button id="mode-photo" aria-pressed="true">Photo of many digits</button>
+    <button id="mode-draw" aria-pressed="false">Draw one digit</button>
+  </div>
+
+  <section id="photo-page" class="columns">
+    <div class="card">
+      <video id="video" playsinline muted hidden></video>
+      <div class="row">
+        <button id="camera" class="main">Open camera</button>
+        <button id="shoot" class="main" hidden>Take photo</button>
+        <div><input type="file" id="file" accept="image/*"><label for="file" class="button" style="display:inline-block">Choose a photo</label></div>
+      </div>
+      <p class="hint">Use a dark pen, leave a small gap between digits, and fill the picture with the page.
+        Hold it upright and in focus. Letters and symbols will be read as digits too.</p>
+      <p class="hint">Your photo is sent to this site's server to be read. The app does not save it.</p>
+    </div>
+    <div class="card">
+      <p id="status" role="status">The digits will appear here once you take a photo.</p>
+      <div id="result" hidden>
+        <h2 id="count"></h2>
+        <pre id="text"></pre>
+        <button id="copy">Copy</button>
+        <p id="unsure" class="warn" style="margin-top:12px"></p>
+      </div>
+      <canvas id="photo" role="img" aria-label="Your photo with each digit marked" hidden style="margin-top:12px"></canvas>
+    </div>
+  </section>
+
+  <section id="draw-page" class="columns" hidden>
+    <div class="card">
+      <canvas id="pad" width="280" height="280" role="img" aria-label="Drawing pad"></canvas>
+      <div class="row"><button id="undo">Undo</button><button id="clear">Clear</button></div>
+      <label><input type="checkbox" id="centre" checked> Centre and resize my digit first</label>
+    </div>
+    <div class="card">
+      <p id="draw-status" role="status">Draw one digit from 0 to 9. Two models will try to read it.</p>
+      <div id="answers" class="columns" hidden style="grid-template-columns:1fr 1fr">
+        <div><h2>Original model</h2><div class="answer" id="original"></div><p class="hint" id="original-sure"></p></div>
+        <div><h2>Improved model</h2><div class="answer" id="improved"></div><p class="hint" id="improved-sure"></p></div>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+
+async function ask(url, blob) {
+  let response;
+  try {
+    response = await fetch(url, { method: "POST", body: blob });
+  } catch {
+    throw new Error("Could not reach the server. Check your connection and try again.");
+  }
+  const answer = await response.json().catch(() => null);
+  if (!response.ok || !answer) throw new Error(answer?.error || "Something went wrong. Please try again.");
+  return answer;
+}
+
+/* ---- Photo ---- */
+let stream = null, latestPhoto = 0;
+
+function stopCamera() {
+  stream?.getTracks().forEach((track) => track.stop());
+  stream = null;
+  $("video").hidden = $("shoot").hidden = true;
+  $("camera").hidden = false;
+}
+
+$("camera").onclick = async () => {
+  $("camera").disabled = true;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    $("video").srcObject = stream;
+    $("video").hidden = $("shoot").hidden = false;
+    $("camera").hidden = true;
+    await $("video").play();
+  } catch {
+    stopCamera();
+    $("status").textContent = "The camera could not be opened. Allow camera access, or choose a photo instead.";
+  }
+  $("camera").disabled = false;
+};
+
+$("shoot").onclick = () => {
+  const video = $("video");
+  if (!video.videoWidth) return;
+  readPhoto(video, video.videoWidth, video.videoHeight);
+  stopCamera();
+};
+
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  $("file").value = "";
+  if (!file) return;
+  stopCamera();
+  const picture = new Image();
+  picture.src = URL.createObjectURL(file);
+  try {
+    await picture.decode();
+    readPhoto(picture, picture.naturalWidth, picture.naturalHeight);
+  } catch {
+    latestPhoto++;
+    $("result").hidden = $("photo").hidden = true;
+    $("status").hidden = false;
+    $("status").textContent = "That file could not be opened as a picture. Try another photo.";
+  }
+  URL.revokeObjectURL(picture.src);
+};
+
+async function readPhoto(source, width, height) {
+  const id = ++latestPhoto;
+  const canvas = $("photo"), ctx = canvas.getContext("2d");
+  const scale = Math.min(1, 1600 / Math.max(width, height));  // the reader works at this size
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  canvas.hidden = $("status").hidden = false;
+  $("result").hidden = true;
+  $("status").textContent = "Reading the digits...";
+  try {
+    const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.92));
+    const answer = await ask("/api/read", blob);
+    if (id === latestPhoto) showPhoto(answer, ctx);
+  } catch (error) {
+    if (id === latestPhoto) $("status").textContent = error.message;
+  }
+}
+
+function showPhoto({ lines }, ctx) {
+  const digits = lines.flat(2);
+  if (!digits.length) {
+    $("status").textContent = "No digits found. Move closer, add light, or use a darker pen.";
+    return;
+  }
+  for (const { box: [x0, y0, x1, y1], value, sure } of digits) {
+    const colour = sure ? "#1a7f37" : "#d1480b", size = Math.min(60, Math.max(18, (y1 - y0) * 0.5));
+    ctx.lineWidth = Math.max(2, ctx.canvas.width / 450);
+    ctx.strokeStyle = colour;
+    ctx.strokeRect(x0 - 4, y0 - 4, x1 - x0 + 8, y1 - y0 + 8);
+    ctx.font = `bold ${size}px system-ui, sans-serif`;
+    ctx.lineWidth = 5; ctx.strokeStyle = "#fff"; ctx.lineJoin = "round";
+    ctx.strokeText(value, x0 - 4, y0 - 8);
+    ctx.fillStyle = colour;
+    ctx.fillText(value, x0 - 4, y0 - 8);
+  }
+  const unsure = digits.filter((digit) => !digit.sure).length;
+  $("count").textContent = `${digits.length} ${digits.length === 1 ? "digit" : "digits"} found`;
+  $("text").textContent = lines.map((line) => line.map((number) => number.map((d) => d.value).join("")).join("  ")).join("\n");
+  $("unsure").textContent = unsure ? `Check the ${unsure} marked in orange: the model is less sure there.` : "";
+  $("status").hidden = true;
+  $("result").hidden = false;
+}
+
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("text").textContent); $("copy").textContent = "Copied"; }
+  catch { $("copy").textContent = "Select the text to copy it"; }
+  setTimeout(() => { $("copy").textContent = "Copy"; }, 2000);
+};
+
+/* ---- Drawing ---- */
+const pad = $("pad"), ink = pad.getContext("2d");
+let strokes = [], current = null, latestDrawing = 0;
+
+function redraw() {
+  ink.fillStyle = "#000"; ink.fillRect(0, 0, 280, 280);
+  ink.strokeStyle = "#fff"; ink.lineWidth = 22; ink.lineCap = ink.lineJoin = "round";
+  for (const points of strokes) {
+    ink.beginPath(); ink.moveTo(...points[0]);
+    for (const point of points) ink.lineTo(...point);
+    ink.stroke();
+  }
+}
+function position(event) {
+  const box = pad.getBoundingClientRect();
+  return [(event.clientX - box.left) * 280 / box.width, (event.clientY - box.top) * 280 / box.height];
+}
+pad.onpointerdown = (event) => {
+  if (current || event.button !== 0) return;
+  pad.setPointerCapture(event.pointerId);
+  current = { id: event.pointerId, points: [position(event)] };
+  strokes.push(current.points); redraw();
+};
+pad.onpointermove = (event) => {
+  if (!current || event.pointerId !== current.id) return;
+  current.points.push(position(event)); redraw();
+};
+pad.onpointerup = pad.onpointercancel = (event) => {
+  if (!current || event.pointerId !== current.id) return;
+  current = null; readDrawing();
+};
+$("undo").onclick = () => { strokes.pop(); redraw(); readDrawing(); };
+$("clear").onclick = () => { strokes = []; redraw(); readDrawing(); };
+$("centre").onchange = readDrawing;
+
+async function readDrawing() {
+  const id = ++latestDrawing;
+  $("draw-status").hidden = false;
+  if (!strokes.length) {
+    $("answers").hidden = true;
+    $("draw-status").textContent = "Draw one digit from 0 to 9. Two models will try to read it.";
+    return;
+  }
+  $("draw-status").textContent = "Reading...";
+  try {
+    const blob = await new Promise((done) => pad.toBlob(done, "image/png"));
+    const answer = await ask(`/api/read?mode=draw&centre=${$("centre").checked ? 1 : 0}`, blob);
+    if (id !== latestDrawing) return;
+    for (const name of ["original", "improved"]) {
+      const top = Math.max(...answer[name]);
+      $(name).textContent = answer[name].indexOf(top);
+      $(name + "-sure").textContent = `${(top * 100).toFixed(1)}% confident`;
+    }
+    $("answers").hidden = false; $("draw-status").hidden = true;
+  } catch (error) {
+    if (id === latestDrawing) { $("answers").hidden = true; $("draw-status").textContent = error.message; }
+  }
+}
+redraw();
+
+/* ---- Switching ---- */
+for (const mode of ["photo", "draw"]) {
+  $("mode-" + mode).onclick = () => {
+    stopCamera();
+    for (const other of ["photo", "draw"]) {
+      $(other + "-page").hidden = other !== mode;
+      $("mode-" + other).setAttribute("aria-pressed", other === mode);
+    }
+  };
+}
+</script>
+</body>
+</html>
