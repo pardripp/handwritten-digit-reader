@@ -92,8 +92,8 @@ Its predictions match TensorFlow's on all 10,000 test images.
 Needs Python 3.11 or newer.
 
 ```bash
-git clone https://github.com/pardripp/cnn-project.git
-cd cnn-project
+git clone https://github.com/pardripp/handwritten-digit-reader.git
+cd handwritten-digit-reader
 pip install -r requirements.txt
 streamlit run app.py
 ```
@@ -129,3 +129,7 @@ npx vercel --prod
 ## Built with
 
 Python, TensorFlow/Keras, NumPy, SciPy, Pillow, scikit-learn, Streamlit and Vercel.
+
+## License
+
+[MIT](LICENSE)
