@@ -1,0 +1,7 @@
+* text=auto
+*.bat text eol=crlf
+*.keras binary
+*.npz binary
+*.png binary
+# Show the project's real languages on GitHub, not the notebook's saved images
+*.ipynb linguist-documentation

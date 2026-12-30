@@ -1,13 +1,21 @@
+<div align="center">
+
 # Handwritten Digit Reader
 
-Reads a whole page of handwritten digits from one photo, using a convolutional neural network
-trained on MNIST.
+**Reads a whole page of handwritten digits from one photo, using a convolutional neural network trained on MNIST.**
 
-**[Try the live demo](https://handwritten-digit-reader.vercel.app/)** · [Read the training notebook](mnist_cnn.ipynb)
+[![Live demo](https://img.shields.io/badge/demo-live-1f5fbf)](https://handwritten-digit-reader.vercel.app/)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab?logo=python&logoColor=white)
+![TensorFlow](https://img.shields.io/badge/TensorFlow-Keras-ff6f00?logo=tensorflow&logoColor=white)
+![MNIST test accuracy 99.40%](https://img.shields.io/badge/MNIST%20accuracy-99.40%25-1a7f37)
+
+[Live demo](https://handwritten-digit-reader.vercel.app/) · [Training notebook](mnist_cnn.ipynb) · [Results](#results) · [Run it locally](#run-it-locally)
 
 <img src="docs/photo-reader.png" width="640" alt="A lined page of handwritten digits, each boxed and labelled with the value the model read">
 
 *A simulated photo made from MNIST test digits. The model read all 19 correctly.*
+
+</div>
 
 ## The main finding
 
@@ -40,6 +48,19 @@ Two changes fixed this:
 5. Group the digits into numbers and lines.
 
 The steps are in [`photo.py`](photo.py), using NumPy, SciPy and Pillow.
+
+## The models
+
+Both are small convolutional networks, trained on 54,000 MNIST images with 6,000 held out for
+validation. The 10,000 test images were only used to report results.
+
+| | Original | Improved |
+|---|---|---|
+| Convolution layers | 3 | 3, with batch normalisation |
+| Parameters | 93,322 | 459,050 |
+| Data augmentation | None | Random rotation, shift and zoom |
+| Dropout | None | 0.4 |
+| Training | 5 epochs | Up to 25 epochs, with early stopping and learning-rate reduction |
 
 ## Results
 
