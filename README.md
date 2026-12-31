@@ -29,6 +29,12 @@ Two changes fixed this:
 2. **Preparing the input the way MNIST was made.** Each digit is cropped, resized and centred by
    its centre of mass before the model sees it.
 
+| Test | Original | Improved |
+|---|---|---|
+| Normal MNIST digits | 99.16% | 99.40% |
+| Rotated 15° | 97.83% | 99.03% |
+| Shifted 3 pixels | 41.59% | 98.88% |
+
 ![Accuracy of both models on unchanged, rotated and shifted digits](docs/robustness.png)
 
 ## Features
